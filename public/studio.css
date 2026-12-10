@@ -149,7 +149,7 @@ aside{display:flex;flex-direction:column;overflow:hidden}
 .readout strong,.readout span{white-space:nowrap}
 #popmetro{margin-left:0}
 .toolbar{row-gap:6px}
-.toolbar>.cluster:not(.view-tools)+.cluster:not(.view-tools){border-left:1px solid var(--line);padding-left:10px}
+.toolbar-row>.cluster+.cluster{border-left:1px solid var(--line);padding-left:10px}
 .view-tools{margin-left:auto;display:flex;align-items:center;gap:8px}
 .view-tools .pager{margin-left:0}
 
@@ -459,7 +459,7 @@ select:disabled{opacity:.45;cursor:default}
 /* Bars pager sits at the start of the view tools, controls stay right. */
 .view-tools{flex:1 1 auto;margin-left:0}
 .view-tools .pager{margin-right:auto}
-.toolbar>.staff-group+.view-tools{border-left:1px solid var(--line);padding-left:10px}
+.toolbar-row:not(:empty)+.view-tools{border-left:1px solid var(--line);padding-left:10px}
 
 /* ───────────── Instrument picker: a scrollable list first ───────────── */
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -644,3 +644,20 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
 .view-tools button, .view-tools .pager { white-space: nowrap; }
 .view-tools button:has(> .tool-icon) { display: inline-flex; align-items: center; gap: 4px; }
 .view-tools .pager { display: flex; align-items: center; gap: 4px; }
+
+/* The loop, cue and staff controls: one row in the toolbar. On phones they move to the drawer and the row is left empty. */
+.toolbar-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.toolbar-row:empty { display: none; }
+
+/* Every other toolbar follows the view tools outside the compact (phone) layout, which keeps its own
+   rows of large touch targets: one line per bar, controls never shrink or wrap their text, and the bar
+   scrolls sideways when it runs out of room. The song title is the one thing that shrinks first. This
+   query is the opposite of the compact one in layout.ts. */
+@media (min-width: 1001px), (min-width: 861px) and (min-height: 501px) {
+  .transport, .toolbar-row, .edit-tools, .piano .panelhead { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #48484a transparent; }
+  .transport > *, .transport .cluster > *, .readouts > *, .toolbar-row > *, .toolbar-row .cluster > *, .edit-tools > *, .edit-group > *, .piano .panelhead > *, .piano .panelhead > div > * { flex-shrink: 0; }
+  .transport .song { flex: 1 1 140px; min-width: 120px; }
+  .transport :is(button, label), .toolbar-row :is(button, label), .piano .panelhead :is(button, label, h2) { white-space: nowrap; }
+  /* The edit bar can scroll, so the Song menu is placed on the page under its button (editor.ts) instead of being clipped by the bar. */
+  .edit-menu-items { position: fixed; }
+}
