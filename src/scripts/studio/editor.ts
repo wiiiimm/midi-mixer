@@ -855,11 +855,21 @@ export function initEditor(): void {
   });
   button('editDot').addEventListener('click', toggleDot);
   // The Song menu closes after a choice, or on a press anywhere else.
-  const menu = $<HTMLDetailsElement>('editMenu');
-  menu.querySelector('.edit-menu-items')!.addEventListener('click', () => { menu.open = false; });
+  const menu = $<HTMLDetailsElement>('editMenu'), items = menu.querySelector<HTMLElement>('.edit-menu-items')!;
+  items.addEventListener('click', () => { menu.open = false; });
   document.addEventListener('pointerdown', event => {
     if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
   });
+  // On wider screens the edit bar scrolls sideways and the menu is fixed to the page (studio.css),
+  // so it opens under its button, and closes if the bar scrolls or the window changes size.
+  menu.addEventListener('toggle', () => {
+    const fixed = menu.open && getComputedStyle(items).position === 'fixed';
+    const box = menu.querySelector('summary')!.getBoundingClientRect();
+    items.style.top = fixed ? box.bottom + 6 + 'px' : '';
+    items.style.right = fixed ? Math.max(8, innerWidth - box.right) + 'px' : '';
+  });
+  menu.closest('.edit-tools')!.addEventListener('scroll', () => { menu.open = false; }, {passive: true});
+  addEventListener('resize', () => { menu.open = false; });
   const lyric = lyricInput();
   $('scoreViewport').append($('editLyricBox'));
   $('editLyricBox').addEventListener('pointerdown', event => event.stopPropagation());

@@ -62,7 +62,7 @@ dialog.floating .float-handle:active{cursor:grabbing}
 #scorewrap { touch-action: pan-x pan-y; }
 /* Scrub mode (see scrub.ts): sideways drags scrub, so only vertical panning is left to the browser. */
 #scorewrap.scrub-mode, #scorewrap.scrub-mode * { touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
-#scrubScore { display: inline-flex; align-items: center; gap: 4px; }
+#scrubScore, #sheetScore { display: inline-flex; align-items: center; gap: 4px; }
 .zoom-control{display:flex;align-items:center;gap:3px}
 .zoom-control button{min-width:28px;padding-inline:6px;font-variant-numeric:tabular-nums}
 #zoomReset{min-width:50px}
@@ -149,7 +149,7 @@ aside{display:flex;flex-direction:column;overflow:hidden}
 .readout strong,.readout span{white-space:nowrap}
 #popmetro{margin-left:0}
 .toolbar{row-gap:6px}
-.toolbar>.cluster:not(.view-tools)+.cluster:not(.view-tools){border-left:1px solid var(--line);padding-left:10px}
+.toolbar-row>.cluster+.cluster{border-left:1px solid var(--line);padding-left:10px}
 .view-tools{margin-left:auto;display:flex;align-items:center;gap:8px}
 .view-tools .pager{margin-left:0}
 
@@ -290,14 +290,14 @@ dialog.floating.front{border-color:#545458;box-shadow:0 18px 56px #000a}
   .view-tools .pager{margin-right:auto}
   .view-tools .label{display:none}
   .view-tools button{min-width:38px;min-height:34px;justify-content:center}
-  #keytoggle,#followScore,#scrubScore,#editScore{padding-inline:8px}
+  #keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{padding-inline:8px}
   .zoom-control{display:none}
 }
 @media(max-width:440px){
   /* Room for the Scrub button on narrow phones. */
   .view-tools{gap:2px}
   .view-tools>*{flex-shrink:0}
-  .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore{min-width:32px;padding-inline:5px}
+  .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{min-width:32px;padding-inline:5px}
   .view-tools .pager button{min-width:28px}
   #bars{white-space:nowrap}
   .view-tools .tool-divider{display:none}
@@ -459,7 +459,7 @@ select:disabled{opacity:.45;cursor:default}
 /* Bars pager sits at the start of the view tools, controls stay right. */
 .view-tools{flex:1 1 auto;margin-left:0}
 .view-tools .pager{margin-right:auto}
-.toolbar>.staff-group+.view-tools{border-left:1px solid var(--line);padding-left:10px}
+.toolbar-row:not(:empty)+.view-tools{border-left:1px solid var(--line);padding-left:10px}
 
 /* ───────────── Instrument picker: a scrollable list first ───────────── */
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -604,7 +604,7 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
   .edit-hint { font-size: 11px; }
 }
 /* Room for the Edit button on the narrowest phones: the bar number is also in the BAR : BEAT readout above. */
-@media(max-width:374px){ #bars{display:none} .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore{min-width:30px;padding-inline:4px} .view-tools{gap:1px} }
+@media(max-width:374px){ #bars{display:none} .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{min-width:30px;padding-inline:4px} .view-tools{gap:1px} }
 #engravedScore .note.edit-target, #engravedScore .note.edit-target * { color: #30d158; fill: #30d158; }
 /* While a note is dragged up or down: it turns orange, a guide marks its new line or space, and its new pitch shows above the finger. */
 #engravedScore .note.edit-dragging, #engravedScore .note.edit-dragging * { color: #ff9f0a; fill: #ff9f0a; }
@@ -626,3 +626,38 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
 .edit-curve svg { width: 100%; height: 100%; overflow: visible; }
 .edit-curve[hidden] { display: none; }
 .edit-curve path { fill: none; stroke: #ff9f0a; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 5 4; }
+
+/* Sheet view (see score.ts): the engraving as A4 pages on a desk, scrolling down. The gap
+   between pages scales with the zoom so positions across pages stay in score units. */
+#scoreViewport:has(#engravedScore.sheet) { background: #2c2c2e; }
+#engravedScore.sheet { background: #2c2c2e; padding: 20px 16px 32px; }
+#engravedScore.sheet > .score-layer { margin-inline: auto; }
+.score-page { position: relative; width: max-content; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35), 0 8px 24px rgb(0 0 0 / .3); }
+.score-page + .score-page { margin-top: calc(24px * var(--score-zoom, 1)); }
+.score-page > svg { display: block; }
+.page-number { position: absolute; inset: auto 0 0; padding-bottom: calc(16px * var(--score-zoom, 1)); text-align: center; font: 11px Georgia, serif; color: #8e8e93; pointer-events: none; }
+
+/* The view tools stay on one line at every width: each button keeps its icon beside its label,
+   nothing shrinks, and the row scrolls sideways (thin scrollbar) when it runs out of room. */
+.view-tools { flex-wrap: nowrap; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #48484a transparent; padding-block: 2px; }
+.view-tools > *, .view-tools .pager > *, .view-tools .zoom-control > * { flex-shrink: 0; }
+.view-tools button, .view-tools .pager { white-space: nowrap; }
+.view-tools button:has(> .tool-icon) { display: inline-flex; align-items: center; gap: 4px; }
+.view-tools .pager { display: flex; align-items: center; gap: 4px; }
+
+/* The loop, cue and staff controls: one row in the toolbar. On phones they move to the drawer and the row is left empty. */
+.toolbar-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.toolbar-row:empty { display: none; }
+
+/* Every other toolbar follows the view tools outside the compact (phone) layout, which keeps its own
+   rows of large touch targets: one line per bar, controls never shrink or wrap their text, and the bar
+   scrolls sideways when it runs out of room. The song title is the one thing that shrinks first. This
+   query is the opposite of the compact one in layout.ts. */
+@media (min-width: 1001px), (min-width: 861px) and (min-height: 501px) {
+  .transport, .toolbar-row, .edit-tools, .piano .panelhead { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #48484a transparent; }
+  .transport > *, .transport .cluster > *, .readouts > *, .toolbar-row > *, .toolbar-row .cluster > *, .edit-tools > *, .edit-group > *, .piano .panelhead > *, .piano .panelhead > div > * { flex-shrink: 0; }
+  .transport .song { flex: 1 1 140px; min-width: 120px; }
+  .transport :is(button, label), .toolbar-row :is(button, label), .piano .panelhead :is(button, label, h2) { white-space: nowrap; }
+  /* The edit bar can scroll, so the Song menu is placed on the page under its button (editor.ts) instead of being clipped by the bar. */
+  .edit-menu-items { position: fixed; }
+}

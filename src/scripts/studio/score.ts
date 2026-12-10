@@ -3,13 +3,17 @@ import { isBlackKey, pitchName, pitchNameWithOctave, solfaNames, spellPitch, tra
 import type { Bar, KeySignature, Note, Song, StaffLabelMode } from '../lib/types';
 import { writtenTracks } from '../midi/edit';
 import { clefs } from '../score/clefs';
-import type { Engraver } from '../score/engraver';
+import type { Engraver, ScoreLayout } from '../score/engraver';
 import { whileBusy } from '../ui/loading';
 import { barAt, studio } from './state';
 
-// The score: an engraved Verovio rendering in a horizontally scrolling viewport,
-// with a lightweight SVG "rehearsal score" (paged) as the fallback if engraving
-// is unavailable. Both show a playhead and the start cue, and clicking seeks.
+// The score: an engraved Verovio rendering, either as one strip of bars in a horizontally
+// scrolling viewport or, with the Sheet toggle, wrapped onto A4 pages that scroll down
+// like printed sheet music. A lightweight SVG "rehearsal score" (paged) is the fallback
+// if engraving is unavailable. All show a playhead and the start cue, and clicking seeks.
+//
+// Bars are found by position through their systems (lines of music): the strip has one,
+// a sheet has several per page, so a point picks the system nearest its height first.
 //
 // Zoom: bar geometry is kept in score units (the engraving at 100%). Re-laying out the
 // SVG at a new size keeps the notation sharp but takes a few frames for a long song, so
@@ -23,11 +27,16 @@ interface BarGeometry {
   /** [beat, x] pairs used to map between time and position. */
   anchors: [number, number][];
 }
+/** A system (one line of music) and its bars, left to right, in score units. */
+interface ScoreRow { top: number; bottom: number; bars: number[] }
 interface EngravedView {
   song: Song;
+  layout: ScoreLayout;
+  /** The first page: the origin for positions in score units. */
   svg: SVGSVGElement;
-  /** Unzoomed size of the engraving. */
-  width: number; height: number;
+  /** Every page with its unzoomed size (the strip is one page). */
+  pages: {svg: SVGSVGElement; width: number; height: number}[];
+  rows: ScoreRow[];
   /** The element that holds the SVG and markers, scaled during a live zoom. */
   layer: HTMLElement;
   /** Where the SVG sits inside the layer, in pixels. */
@@ -41,8 +50,9 @@ interface EngravedView {
   geometry: Map<number, BarGeometry>;
   cueMarker: HTMLElement;
   playheadMarker: HTMLElement;
-  /** Playhead position in score units. */
+  /** Playhead position in score units, and its bar. */
   playheadX?: number;
+  playheadBar?: number;
 }
 
 export const minZoom = .4, maxZoom = 3;
@@ -57,6 +67,7 @@ let zoom = clampZoom(Number(readStored('scoreZoom')) || 1);
 /** Extra scale shown during a live zoom, on top of the laid-out zoom. */
 let liveScale = 1, liveTimer = 0;
 let onZoom: (zoom: number) => void = () => {};
+let layout: ScoreLayout = readStored('scoreLayout') === 'sheet' ? 'sheet' : 'strip';
 
 function readStored(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -71,6 +82,8 @@ const workspace = () => $('scorewrap').closest('.workspace')!;
 export const followEnabled = (): boolean => $('followScore').getAttribute('aria-pressed') === 'true';
 export const scrubEnabled = (): boolean => $('scrubScore').getAttribute('aria-pressed') === 'true';
 export const editEnabled = (): boolean => $('editScore').getAttribute('aria-pressed') === 'true';
+/** Whether the score is laid out as pages of sheet music rather than one strip. */
+export const sheetEnabled = (): boolean => layout === 'sheet';
 let onRendered: () => void = () => {};
 /** Calls back after every render, engraved or not (for example to restore the editor's selection). */
 export const onScoreRendered = (listener: () => void): void => { onRendered = listener; };
@@ -104,7 +117,7 @@ export function renderScore(keepView = false): void {
   if (!song) return;
   if (engrave && scoreWidth) {
     const mode = staffMode();
-    if (engravedView?.song === song && engravedView.mode === mode) return;
+    if (engravedView?.song === song && engravedView.mode === mode && engravedView.layout === layout) return;
     try {
       renderEngraved(song, mode, engrave, keepView);
       return;
@@ -121,68 +134,98 @@ export function renderScore(keepView = false): void {
 
 function renderEngraved(song: Song, mode: StaffLabelMode, engraver: Engraver, keepView: boolean) {
   const host = engravedScore(), scroller = viewport();
-  const previous = engravedView && (engravedView.song === song || keepView) ? engravedView : undefined;
-  const scroll = scroller.scrollLeft;
-  const index = previous ? scoreBarAtX(scroll / zoom) : 0;
-  const offset = previous ? (scroll - previous.geometry.get(index)!.left * zoom) * liveScale : 0;
+  const previous = engravedView && engravedView.layout === layout && (engravedView.song === song || keepView) ? engravedView : undefined;
+  // The strip keeps the bar at its left edge in place; a sheet keeps its scroll position as it is.
+  const strip = layout === 'strip', scroll = scroller.scrollLeft;
+  const index = previous && strip ? scoreBarAt(scroll / zoom) : 0;
+  const offset = previous && strip ? (scroll - previous.geometry.get(index)!.left * zoom) * liveScale : 0;
   // Commit any live zoom still waiting to settle, so its focus point isn't applied to the new layout.
   clearTimeout(liveTimer);
   zoom = clampZoom(zoom * liveScale);
   liveScale = 1;
-  const {svg, measures, timing, owners, heads} = engraver(song, mode);
-  host.innerHTML = '<div class="score-layer">' + svg + '</div>';
-  const layer = host.firstElementChild as HTMLElement, notation = layer.querySelector('svg')!;
+  const {pages, measures, timing, owners, heads} = engraver(song, mode, layout);
+  host.classList.toggle('sheet', !strip);
+  host.innerHTML = '<div class="score-layer">' + (strip ? pages[0] : pages.map((page, i) =>
+    '<div class="score-page">' + page + '<span class="page-number" aria-hidden="true">' + (i + 1) + ' / ' + pages.length + '</span></div>').join('')) + '</div>';
+  const layer = host.firstElementChild as HTMLElement;
+  const drawn = [...layer.querySelectorAll<SVGSVGElement>(':scope > svg, :scope > .score-page > svg')]
+    .map(svg => ({svg, width: svg.viewBox.baseVal.width, height: svg.viewBox.baseVal.height}));
   $('engravedTitle').textContent = song.title;
-  $('engravedTitle').hidden = false;
+  // A sheet prints the title at the top of its first page.
+  $('engravedTitle').hidden = !strip;
   scroller.hidden = false;
   $('score').setAttribute('hidden', '');
   layer.insertAdjacentHTML('beforeend',
     '<div class="score-position cue-marker" aria-hidden="true" hidden><span>Cue</span></div>' +
     '<div class="score-position playhead-marker" aria-hidden="true" hidden></div>');
   engravedView = {
-    song, mode, measures, timing, owners, heads, active: new Set(), geometry: new Map(),
-    svg: notation, width: notation.viewBox.baseVal.width, height: notation.viewBox.baseVal.height, origin: {x: 0, y: 0},
+    song, layout, mode, measures, timing, owners, heads, active: new Set(), geometry: new Map(), rows: [],
+    svg: drawn[0].svg, pages: drawn, origin: {x: 0, y: 0},
     layer, cueMarker: layer.querySelector('.cue-marker')!, playheadMarker: layer.querySelector('.playhead-marker')!,
   };
   sizeEngraving(engravedView);
   cacheScorePositions(engravedView, song);
-  const kept = engravedView.geometry.get(Math.min(index, engravedView.geometry.size - 1));
-  scroller.scrollLeft = previous && kept ? kept.left * zoom + offset : 0;
+  if (strip) {
+    const kept = engravedView.geometry.get(Math.min(index, engravedView.geometry.size - 1));
+    scroller.scrollLeft = previous && kept ? kept.left * zoom + offset : 0;
+  }
   updateCursor();
-  if (!previous && studio.pos > 0) revealPlayhead(engravedView.playheadX ?? 0);
+  if (!previous && studio.pos > 0) revealPlayhead();
   updateVisibleBars();
   onRendered();
 }
 
 function sizeEngraving(view: EngravedView) {
-  view.svg.setAttribute('width', String(view.width * zoom));
-  view.svg.setAttribute('height', String(view.height * zoom));
+  for (const {svg, width, height} of view.pages) {
+    svg.setAttribute('width', String(width * zoom));
+    svg.setAttribute('height', String(height * zoom));
+  }
+  // The gap between pages scales with the zoom too, so positions on every page stay in score units.
+  view.layer.style.setProperty('--score-zoom', String(zoom));
   const svg = view.svg.getBoundingClientRect(), layer = view.layer.getBoundingClientRect();
   view.origin = {x: svg.left - layer.left, y: svg.top - layer.top};
 }
 
-/** Finds the bar at x, in score units. */
-function scoreBarAtX(x: number): number {
-  const geometry = engravedView!.geometry;
-  let low = 0, high = geometry.size - 1;
+/** The system nearest a height in score units (or the first, without one). */
+function rowAt(y?: number): ScoreRow | undefined {
+  const rows = engravedView!.rows;
+  if (y === undefined || rows.length < 2) return rows[0];
+  let best = rows[0], bestDistance = Infinity;
+  for (const row of rows) {
+    const distance = y < row.top ? row.top - y : y > row.bottom ? y - row.bottom : 0;
+    if (distance < bestDistance) { best = row; bestDistance = distance; }
+  }
+  return best;
+}
+
+/** Finds the bar at x in the system nearest y, in score units. */
+function scoreBarAt(x: number, y?: number): number {
+  const geometry = engravedView!.geometry, bars = rowAt(y)?.bars;
+  if (!bars?.length) return 0;
+  let low = 0, high = bars.length - 1;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (geometry.get(middle)!.right < x) low = middle + 1; else high = middle;
+    if (geometry.get(bars[middle])!.right < x) low = middle + 1; else high = middle;
   }
-  return low;
+  return bars[low];
 }
 
-/** Enables the scroll arrows only where there is more score to scroll to. */
+/** Enables the scroll arrows only where there is more score to scroll to (down the page, on a sheet). */
 function updateVisibleBars() {
   if (!engravedView) return;
-  const {scrollLeft, clientWidth, scrollWidth} = viewport();
-  $<HTMLButtonElement>('prev').disabled = scrollLeft < 1;
-  $<HTMLButtonElement>('next').disabled = scrollLeft + clientWidth >= scrollWidth - 1;
+  const sheet = engravedView.layout === 'sheet', scroller = sheet ? workspace() : viewport();
+  const start = sheet ? scroller.scrollTop : scroller.scrollLeft;
+  const size = sheet ? scroller.clientHeight : scroller.clientWidth, total = sheet ? scroller.scrollHeight : scroller.scrollWidth;
+  $<HTMLButtonElement>('prev').disabled = start < 1;
+  $<HTMLButtonElement>('next').disabled = start + size >= total - 1;
 }
 
-/** Scrolls so x (in score units) is in view. */
-function revealPlayhead(units: number, cancelPan = false) {
-  const scroller = viewport(), x = units * zoom;
+/** Scrolls so the playhead is in view: sideways along the strip (or a zoomed-in page), and down a sheet a line at a time. */
+function revealPlayhead(cancelPan = false) {
+  const view = engravedView;
+  if (!view) return;
+  const scroller = viewport(), units = view.playheadX ?? 0;
+  const x = view.svg.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft + units * zoom;
   const {scrollLeft, clientWidth} = scroller;
   const margin = Math.min(70, clientWidth * .15);
   const outside = x < scrollLeft || x > scrollLeft + clientWidth - margin;
@@ -190,6 +233,13 @@ function revealPlayhead(units: number, cancelPan = false) {
     const left = studio.pos === 0 ? 0 : outside ? x - margin : scrollLeft;
     scroller.scrollTo({left, behavior: 'auto'});
   }
+  const bar = view.layout === 'sheet' ? view.geometry.get(view.playheadBar ?? -1) : undefined;
+  if (!bar) return;
+  const page = workspace(), box = page.getBoundingClientRect();
+  const visibleTop = Math.max(box.top, 0), visibleBottom = Math.min(box.bottom, innerHeight);
+  const top = view.svg.getBoundingClientRect().top + bar.top * zoom, bottom = top + bar.height * zoom;
+  const gap = Math.min(40, (visibleBottom - visibleTop) * .1);
+  if (cancelPan || top < visibleTop || bottom > visibleBottom - gap) page.scrollTop += top - visibleTop - gap;
 }
 
 function cacheScorePositions(view: EngravedView, song: Song) {
@@ -197,14 +247,29 @@ function cacheScorePositions(view: EngravedView, song: Song) {
   const svg = view.svg.getBoundingClientRect();
   const host = {left: svg.left, top: svg.top, scale: zoom};
   const unit = (value: number) => value / host.scale;
+  const systems = new Map<Element, ScoreRow>();
   for (const [id, index] of view.measures) {
     const measure = $(id);
     const rect = measure.getBoundingClientRect();
     const firstLine = measure.querySelector('.staff > path')?.getBoundingClientRect() ?? rect;
-    view.geometry.set(index, {
+    const bar: BarGeometry = {
       left: unit(firstLine.left - host.left), right: unit(firstLine.right - host.left),
       top: unit(rect.top - host.top), height: unit(rect.height), onsets: new Map(), notes: [], anchors: [],
-    });
+    };
+    view.geometry.set(index, bar);
+    const system = measure.closest('.system') ?? measure, row = systems.get(system);
+    if (row) {
+      row.top = Math.min(row.top, bar.top);
+      row.bottom = Math.max(row.bottom, bar.top + bar.height);
+      row.bars.push(index);
+    } else systems.set(system, {top: bar.top, bottom: bar.top + bar.height, bars: [index]});
+  }
+  view.rows = [...systems.values()];
+  // On a sheet the playhead spans the whole line of music, so it keeps one height along the line.
+  if (view.layout === 'sheet') {
+    for (const row of view.rows) {
+      for (const index of row.bars) Object.assign(view.geometry.get(index)!, {top: row.top, height: row.bottom - row.top});
+    }
   }
   for (const [id, {start, end}] of view.timing) {
     const note = document.getElementById(id);
@@ -242,9 +307,10 @@ function interpolate(anchors: [number, number][], value: number, axis: 0 | 1): n
 }
 
 function positionMarker(view: EngravedView, song: Song, marker: HTMLElement, beat: number, offset = 0): number | undefined {
-  const bar = view.geometry.get(barAt(song, beat));
+  const index = barAt(song, beat), bar = view.geometry.get(index);
   marker.hidden = !bar;
   if (!bar) return;
+  if (marker === view.playheadMarker) view.playheadBar = index;
   const x = interpolate(bar.anchors, beat, 0);
   marker.style.transform = 'translate(' + (view.origin.x + x * zoom + offset) + 'px,' + (view.origin.y + bar.top * zoom) + 'px)';
   marker.style.height = bar.height * zoom + 'px';
@@ -266,7 +332,7 @@ export function updateCursor(): void {
     if (measure) {
       next.add('midi-bar-' + index);
       for (const {id, start, end} of measure.notes) if (start <= q && end > q) next.add(id);
-      if (studio.playing && followEnabled()) revealPlayhead(view.playheadX ?? 0);
+      if (studio.playing && followEnabled()) revealPlayhead();
     }
     for (const id of view.active) if (!next.has(id)) document.getElementById(id)?.classList.remove('score-current');
     for (const id of next) if (!view.active.has(id)) document.getElementById(id)?.classList.add('score-current');
@@ -295,7 +361,7 @@ export function showPositionPage(): void {
 
 /** After a jump in position: scroll the engraved score to the playhead. */
 export function revealPositionAfterJump(): void {
-  if (engravedView) revealPlayhead(engravedView.playheadX ?? 0, true);
+  revealPlayhead(true);
 }
 
 /** Turns the fallback score's pages while following playback. */
@@ -325,6 +391,11 @@ export function resetScoreView(): void {
 }
 
 function moveScore(direction: number) {
+  if (engravedView?.layout === 'sheet') {
+    const page = workspace();
+    page.scrollBy({top: direction * page.clientHeight * .85, behavior: 'smooth'});
+    return;
+  }
   if (engravedView) {
     const scroller = viewport();
     scroller.scrollBy({left: direction * scroller.clientWidth * .85, behavior: 'smooth'});
@@ -352,19 +423,21 @@ export function scorePointAt(clientX: number, clientY: number): {x: number; y: n
 }
 
 /**
- * The beat under a screen x position, for scrubbing. Height is ignored and positions
- * before the first bar or after the last are clamped to the start or end of the song.
+ * The beat under a screen point, for scrubbing. On the strip the height is ignored; on a
+ * sheet it picks the line of music. Positions before a line's first bar or after its last
+ * are clamped to that line's start or end (on the strip, the start or end of the song).
  */
-export function scoreBeatAtX(clientX: number): number | undefined {
+export function scoreBeatAt(clientX: number, clientY: number): number | undefined {
   const song = studio.song, view = engravedView;
   if (!song) return;
   if (!view) return fallbackBeatAt(song, clientX, true);
-  const svg = view.svg.getBoundingClientRect(), x = (clientX - svg.left) / scoreZoom();
-  const last = view.geometry.size - 1, first = view.geometry.get(0), final = view.geometry.get(last);
-  if (!first || !final) return;
-  if (x <= first.left) return song.bars[0].q;
-  if (x >= final.right) return song.bars[last + 1].q;
-  const bar = view.geometry.get(scoreBarAtX(x))!;
+  const svg = view.svg.getBoundingClientRect(), x = (clientX - svg.left) / scoreZoom(), y = (clientY - svg.top) / scoreZoom();
+  const bars = rowAt(view.layout === 'sheet' ? y : undefined)?.bars;
+  const first = bars && view.geometry.get(bars[0]), final = bars && view.geometry.get(bars[bars.length - 1]);
+  if (!bars || !first || !final) return;
+  if (x <= first.left) return song.bars[bars[0]].q;
+  if (x >= final.right) return song.bars[bars[bars.length - 1] + 1].q;
+  const bar = view.geometry.get(scoreBarAt(x, y))!;
   return interpolate(bar.anchors, Math.max(bar.left, x), 1);
 }
 
@@ -394,7 +467,7 @@ export interface ScoreNoteHit { note: Note; track: number }
 export function scoreNoteNear(clientX: number, clientY: number, radius: number): ScoreNoteHit | undefined {
   const view = engravedView;
   if (!view) return;
-  const point = scorePointAt(clientX, clientY)!, index = scoreBarAtX(point.x);
+  const point = scorePointAt(clientX, clientY)!, index = scoreBarAt(point.x, point.y);
   let best: ScoreNoteHit | undefined, bestDistance = radius;
   for (let bar = Math.max(0, index - 1); bar <= index + 1; bar++) {
     const measure = document.getElementById('midi-bar-' + bar);
@@ -457,7 +530,7 @@ export interface ScoreStaffHit {
 export function scoreStaffAt(clientX: number, clientY: number): ScoreStaffHit | undefined {
   const song = studio.song, view = engravedView;
   if (!song || !view) return;
-  const point = scorePointAt(clientX, clientY)!, index = scoreBarAtX(point.x), bar = view.geometry.get(index);
+  const point = scorePointAt(clientX, clientY)!, index = scoreBarAt(point.x, point.y), bar = view.geometry.get(index);
   const measure = document.getElementById('midi-bar-' + index);
   if (!bar || !measure || point.x < bar.left - 4 || point.x > bar.right + 4) return;
   let best: ScoreStaffHit | undefined, bestDistance = Infinity;
@@ -549,6 +622,16 @@ export function initScore(seek: (seconds: number, setCue: boolean) => void): voi
   new ResizeObserver(fitScore).observe($('scorewrap'));
   fitScore();
   viewport().addEventListener('scroll', updateVisibleBars, {passive: true});
+  workspace().addEventListener('scroll', () => { if (engravedView?.layout === 'sheet') updateVisibleBars(); }, {passive: true});
+  // Sheet: lay the score out as pages of sheet music, remembered between visits.
+  const sheet = $('sheetScore');
+  sheet.setAttribute('aria-pressed', String(layout === 'sheet'));
+  sheet.addEventListener('click', () => {
+    layout = layout === 'sheet' ? 'strip' : 'sheet';
+    sheet.setAttribute('aria-pressed', String(layout === 'sheet'));
+    try { localStorage.setItem('scoreLayout', layout); } catch { /* not saved */ }
+    if (studio.song) whileBusy(layout === 'sheet' ? 'Laying out the pages…' : 'Laying out the score…', () => renderScore());
+  });
   $('prev').addEventListener('click', () => moveScore(-1));
   $('next').addEventListener('click', () => moveScore(1));
   $('staffLabels').addEventListener('change', () => { if (studio.song) whileBusy('Updating staff labels…', renderScore); });
@@ -556,7 +639,7 @@ export function initScore(seek: (seconds: number, setCue: boolean) => void): voi
   follow.addEventListener('click', () => {
     const on = !followEnabled();
     follow.setAttribute('aria-pressed', String(on));
-    if (on && engravedView) revealPlayhead(engravedView.playheadX ?? 0);
+    if (on) revealPlayhead();
   });
   // Click a note (or anywhere in a bar) to seek there; Shift-click also moves the cue.
   // In scrub mode the pointer handlers in scrub.ts move the playhead instead.
@@ -568,7 +651,7 @@ export function initScore(seek: (seconds: number, setCue: boolean) => void): voi
     if (beat === undefined) {
       const svg = view.svg.getBoundingClientRect();
       const x = (event.clientX - svg.left) / scoreZoom(), y = (event.clientY - svg.top) / scoreZoom();
-      const bar = view.geometry.get(scoreBarAtX(x));
+      const bar = view.geometry.get(scoreBarAt(x, y));
       if (!bar || x < bar.left || x > bar.right || y < bar.top || y > bar.top + bar.height) return;
       beat = interpolate(bar.anchors, x, 1);
     }
