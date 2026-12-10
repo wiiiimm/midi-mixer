@@ -62,7 +62,7 @@ dialog.floating .float-handle:active{cursor:grabbing}
 #scorewrap { touch-action: pan-x pan-y; }
 /* Scrub mode (see scrub.ts): sideways drags scrub, so only vertical panning is left to the browser. */
 #scorewrap.scrub-mode, #scorewrap.scrub-mode * { touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
-#scrubScore { display: inline-flex; align-items: center; gap: 4px; }
+#scrubScore, #sheetScore { display: inline-flex; align-items: center; gap: 4px; }
 .zoom-control{display:flex;align-items:center;gap:3px}
 .zoom-control button{min-width:28px;padding-inline:6px;font-variant-numeric:tabular-nums}
 #zoomReset{min-width:50px}
@@ -290,14 +290,14 @@ dialog.floating.front{border-color:#545458;box-shadow:0 18px 56px #000a}
   .view-tools .pager{margin-right:auto}
   .view-tools .label{display:none}
   .view-tools button{min-width:38px;min-height:34px;justify-content:center}
-  #keytoggle,#followScore,#scrubScore,#editScore{padding-inline:8px}
+  #keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{padding-inline:8px}
   .zoom-control{display:none}
 }
 @media(max-width:440px){
   /* Room for the Scrub button on narrow phones. */
   .view-tools{gap:2px}
   .view-tools>*{flex-shrink:0}
-  .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore{min-width:32px;padding-inline:5px}
+  .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{min-width:32px;padding-inline:5px}
   .view-tools .pager button{min-width:28px}
   #bars{white-space:nowrap}
   .view-tools .tool-divider{display:none}
@@ -604,7 +604,7 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
   .edit-hint { font-size: 11px; }
 }
 /* Room for the Edit button on the narrowest phones: the bar number is also in the BAR : BEAT readout above. */
-@media(max-width:374px){ #bars{display:none} .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore{min-width:30px;padding-inline:4px} .view-tools{gap:1px} }
+@media(max-width:374px){ #bars{display:none} .view-tools button,#keytoggle,#followScore,#scrubScore,#editScore,#sheetScore{min-width:30px;padding-inline:4px} .view-tools{gap:1px} }
 #engravedScore .note.edit-target, #engravedScore .note.edit-target * { color: #30d158; fill: #30d158; }
 /* While a note is dragged up or down: it turns orange, a guide marks its new line or space, and its new pitch shows above the finger. */
 #engravedScore .note.edit-dragging, #engravedScore .note.edit-dragging * { color: #ff9f0a; fill: #ff9f0a; }
@@ -626,3 +626,13 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
 .edit-curve svg { width: 100%; height: 100%; overflow: visible; }
 .edit-curve[hidden] { display: none; }
 .edit-curve path { fill: none; stroke: #ff9f0a; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 5 4; }
+
+/* Sheet view (see score.ts): the engraving as A4 pages on a desk, scrolling down. The gap
+   between pages scales with the zoom so positions across pages stay in score units. */
+#scoreViewport:has(#engravedScore.sheet) { background: #2c2c2e; }
+#engravedScore.sheet { background: #2c2c2e; padding: 20px 16px 32px; }
+#engravedScore.sheet > .score-layer { margin-inline: auto; }
+.score-page { position: relative; width: max-content; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35), 0 8px 24px rgb(0 0 0 / .3); }
+.score-page + .score-page { margin-top: calc(24px * var(--score-zoom, 1)); }
+.score-page > svg { display: block; }
+.page-number { position: absolute; inset: auto 0 0; padding-bottom: calc(16px * var(--score-zoom, 1)); text-align: center; font: 11px Georgia, serif; color: #8e8e93; pointer-events: none; }
