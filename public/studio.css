@@ -636,3 +636,11 @@ nav .song-download:hover{background:#0a84ff33;color:#409cff}
 .score-page + .score-page { margin-top: calc(24px * var(--score-zoom, 1)); }
 .score-page > svg { display: block; }
 .page-number { position: absolute; inset: auto 0 0; padding-bottom: calc(16px * var(--score-zoom, 1)); text-align: center; font: 11px Georgia, serif; color: #8e8e93; pointer-events: none; }
+
+/* The view tools stay on one line at every width: each button keeps its icon beside its label,
+   nothing shrinks, and the row scrolls sideways (thin scrollbar) when it runs out of room. */
+.view-tools { flex-wrap: nowrap; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #48484a transparent; padding-block: 2px; }
+.view-tools > *, .view-tools .pager > *, .view-tools .zoom-control > * { flex-shrink: 0; }
+.view-tools button, .view-tools .pager { white-space: nowrap; }
+.view-tools button:has(> .tool-icon) { display: inline-flex; align-items: center; gap: 4px; }
+.view-tools .pager { display: flex; align-items: center; gap: 4px; }
