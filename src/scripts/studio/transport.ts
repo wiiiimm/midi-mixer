@@ -134,6 +134,7 @@ export function updateSongInfo(song: Song): void {
   }
   input('seek').max = String(song.duration);
   $('title').textContent = song.title;
+  $('title').parentElement!.title = song.title;
   $('meta').textContent = song.tracks.length + ' tracks　·　' + (song.bars.length - 1) + ' bars' + (song.edits ? '　·　Edited' : '');
 }
 

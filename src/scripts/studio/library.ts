@@ -15,6 +15,7 @@ import { clearScore, renderScore, resetScoreView } from './score';
 import { renderSections } from './sections';
 import { studio } from './state';
 import { display, resetTransport } from './transport';
+import { refreshMarquees } from '../ui/marquee';
 
 // The playlist lives in this browser's IndexedDB. On first visit the bundled sample
 // songs are copied in; after that, sample and imported songs are treated alike and
@@ -169,8 +170,9 @@ function renderLibrary() {
   $('filecount').textContent = String(studio.songs.length);
   $('files').innerHTML = studio.songs.map((song, i) =>
     '<div class="song-row" data-index="' + i + '"><button class="song' + (song === studio.song ? ' active' : '') + '"' +
-    (song === studio.song ? ' aria-current="true"' : '') + '><span class="fileicon">♫</span><span>' +
-    esc(song.title) + '<small>' + song.tracks.length + ' tracks · ' + formatTime(song.duration) + '</small></span></button>' +
+    (song === studio.song ? ' aria-current="true"' : '') + ' title="' + esc(song.title) + '"><span class="fileicon">♫</span><span class="song-text">' +
+    '<span class="marquee"><span class="marquee-text">' + esc(song.title) + '</span></span>' +
+    '<small class="marquee"><span class="marquee-text">' + song.tracks.length + ' tracks · ' + formatTime(song.duration) + '</span></small></span></button>' +
     '<button class="song-download" type="button" aria-label="Download ' + esc(song.title) + ' as a MIDI file" title="Download .mid">' +
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>' +
     '<button class="song-remove" type="button" aria-label="Remove ' + esc(song.title) + ' from this browser" title="Remove">' +
@@ -180,6 +182,7 @@ function renderLibrary() {
   const restore = $<HTMLButtonElement>('restoreSamples');
   restore.hidden = !missing;
   restore.textContent = 'Restore ' + missing + ' sample song' + (missing === 1 ? '' : 's');
+  refreshMarquees();
 }
 
 /** Makes a song current: stops playback and resets the transport, mixer and score. */
