@@ -73,7 +73,7 @@ The PDFs in `reference/scores/` are kept outside the app’s public assets. The 
 
 Your playlist is kept in this browser’s IndexedDB. On your first visit the three sample songs are copied in alongside anything you import, and every song, samples included, can be removed with the **×** on its row. **Undo** appears briefly after a removal, and **Restore sample songs** brings back any samples you removed. The playlist belongs to this browser only: a different browser profile, hostname or port has its own playlist, and clearing site data empties it. The app asks the browser to keep this storage persistent so it is not cleared to free space.
 
-In production builds a service worker keeps the app, the bundled songs and any instrument sounds you have used available offline. Sounds that fail to download while offline are fetched again when the connection returns.
+In production builds a service worker keeps the app, the bundled songs and any instrument sounds you have used available offline. Sounds that fail to download while offline are fetched again when the connection returns. When a new version is deployed, an open app (including one added to the home screen) shows **Update ready · Reload** the next time it comes to the front, or within 15 minutes while it stays open; each build stamps `sw.js` with a hash of its output so the browser sees the change.
 
 ## Build and preview
 
