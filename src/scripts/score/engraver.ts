@@ -33,7 +33,8 @@ export interface EngravedScore {
   /** Note/chord element id → onset and release, in beats. */
   timing: Map<string, NoteTiming>;
 }
-export type Engraver = (song: Song, mode: StaffLabelMode, layout: ScoreLayout) => EngravedScore;
+/** Engraves a song; on a sheet, `noteSize` scales the notation against the page (1 is the default size). */
+export type Engraver = (song: Song, mode: StaffLabelMode, layout: ScoreLayout, noteSize?: number) => EngravedScore;
 
 const ticksPerBeat = 16;
 const tick = (quarter: number): number => Math.round(quarter * ticksPerBeat);
@@ -323,21 +324,32 @@ export async function createEngraver(): Promise<Engraver> {
       labelled: {spacingLinear: .3, spacingNonLinear: .62, measureMinWidth: 18},
     },
   };
-  // The strip is one unbroken system; the sheet is A4 (798 × 1129 px at this scale) with
+  // The strip is one unbroken system; the sheet is A4 (798 × 1129 px at the default scale) with
   // justified systems and the title printed at the top of the first page.
   const layouts = {
     strip: {
-      breaks: 'none', adjustPageWidth: true, adjustPageHeight: true, noJustification: true, header: 'none',
+      breaks: 'none', scale: 38, adjustPageWidth: true, adjustPageHeight: true, noJustification: true, header: 'none',
       pageMarginTop: 30, pageMarginBottom: 35, pageMarginLeft: 75, pageMarginRight: 75,
     },
     sheet: {
-      breaks: 'auto', pageWidth: 2100, pageHeight: 2970, adjustPageWidth: false, adjustPageHeight: false,
+      breaks: 'auto', adjustPageWidth: false, adjustPageHeight: false,
       noJustification: false, header: 'auto', justifyVertically: false,
-      pageMarginTop: 90, pageMarginBottom: 90, pageMarginLeft: 110, pageMarginRight: 110,
     },
   } as const;
-  return (song, mode, layout) => {
-    toolkit.setOptions({...spacing[layout][mode === 'none' ? 'plain' : 'labelled'], ...layouts[layout]});
+  // Note size: the paper stays the same size on screen (page size × scale is fixed) while the
+  // notation, lyrics and labels grow or shrink with the scale, so bigger notes fit fewer bars
+  // on a line and space out. Page sizes and margins are in the same units, so they shrink to match.
+  // Verovio's scale is a whole percentage, so the page is sized from the rounded scale.
+  const sheetPage = (size: number) => {
+    const scale = Math.round(38 * size), units = (value: number) => Math.round(value * 38 / scale);
+    return {
+      scale, pageWidth: units(2100), pageHeight: units(2970),
+      pageMarginTop: units(90), pageMarginBottom: units(90), pageMarginLeft: units(110), pageMarginRight: units(110),
+    };
+  };
+  return (song, mode, layout, noteSize = 1) => {
+    toolkit.setOptions({...spacing[layout][mode === 'none' ? 'plain' : 'labelled'], ...layouts[layout],
+      ...(layout === 'sheet' ? sheetPage(noteSize) : {})});
     const {mei, measures, timing, owners, heads} = encodeScore(song, mode, layout);
     if (!toolkit.loadData(mei)) throw new Error('Could not engrave this MIDI score.');
     const pages = Array.from({length: toolkit.getPageCount()}, (_, page) => toolkit.renderToSVG(page + 1));

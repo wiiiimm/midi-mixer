@@ -32,6 +32,8 @@ interface ScoreRow { top: number; bottom: number; bars: number[] }
 interface EngravedView {
   song: Song;
   layout: ScoreLayout;
+  /** The note size it was engraved at (sheets only). */
+  noteSize: number;
   /** The first page: the origin for positions in score units. */
   svg: SVGSVGElement;
   /** Every page with its unzoomed size (the strip is one page). */
@@ -68,6 +70,10 @@ let zoom = clampZoom(Number(readStored('scoreZoom')) || 1);
 let liveScale = 1, liveTimer = 0;
 let onZoom: (zoom: number) => void = () => {};
 let layout: ScoreLayout = readStored('scoreLayout') === 'sheet' ? 'sheet' : 'strip';
+/** Size of the notation against the page on a sheet, from 70% to 160% (the Size slider). */
+const minNoteSize = .7, maxNoteSize = 1.6;
+const clampNoteSize = (value: number) => Math.min(maxNoteSize, Math.max(minNoteSize, Math.round(value * 10) / 10));
+let noteSize = clampNoteSize(Number(readStored('sheetNoteSize')) || 1);
 
 function readStored(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -117,7 +123,8 @@ export function renderScore(keepView = false): void {
   if (!song) return;
   if (engrave && scoreWidth) {
     const mode = staffMode();
-    if (engravedView?.song === song && engravedView.mode === mode && engravedView.layout === layout) return;
+    if (engravedView?.song === song && engravedView.mode === mode && engravedView.layout === layout &&
+      (layout === 'strip' || engravedView.noteSize === noteSize)) return;
     try {
       renderEngraved(song, mode, engrave, keepView);
       return;
@@ -135,15 +142,17 @@ export function renderScore(keepView = false): void {
 function renderEngraved(song: Song, mode: StaffLabelMode, engraver: Engraver, keepView: boolean) {
   const host = engravedScore(), scroller = viewport();
   const previous = engravedView && engravedView.layout === layout && (engravedView.song === song || keepView) ? engravedView : undefined;
-  // The strip keeps the bar at its left edge in place; a sheet keeps its scroll position as it is.
+  // The strip keeps the bar at its left edge in place; a sheet keeps the line at the top of the view
+  // (its first bar ends up there however the bars rewrap, for example at a new note size).
   const strip = layout === 'strip', scroll = scroller.scrollLeft;
   const index = previous && strip ? scoreBarAt(scroll / zoom) : 0;
   const offset = previous && strip ? (scroll - previous.geometry.get(index)!.left * zoom) * liveScale : 0;
+  const topLine = previous && !strip ? lineAtTop(previous) : undefined;
   // Commit any live zoom still waiting to settle, so its focus point isn't applied to the new layout.
   clearTimeout(liveTimer);
   zoom = clampZoom(zoom * liveScale);
   liveScale = 1;
-  const {pages, measures, timing, owners, heads} = engraver(song, mode, layout);
+  const {pages, measures, timing, owners, heads} = engraver(song, mode, layout, noteSize);
   host.classList.toggle('sheet', !strip);
   host.innerHTML = '<div class="score-layer">' + (strip ? pages[0] : pages.map((page, i) =>
     '<div class="score-page">' + page + '<span class="page-number" aria-hidden="true">' + (i + 1) + ' / ' + pages.length + '</span></div>').join('')) + '</div>';
@@ -159,7 +168,7 @@ function renderEngraved(song: Song, mode: StaffLabelMode, engraver: Engraver, ke
     '<div class="score-position cue-marker" aria-hidden="true" hidden><span>Cue</span></div>' +
     '<div class="score-position playhead-marker" aria-hidden="true" hidden></div>');
   engravedView = {
-    song, layout, mode, measures, timing, owners, heads, active: new Set(), geometry: new Map(), rows: [],
+    song, layout, noteSize, mode, measures, timing, owners, heads, active: new Set(), geometry: new Map(), rows: [],
     svg: drawn[0].svg, pages: drawn, origin: {x: 0, y: 0},
     layer, cueMarker: layer.querySelector('.cue-marker')!, playheadMarker: layer.querySelector('.playhead-marker')!,
   };
@@ -168,11 +177,25 @@ function renderEngraved(song: Song, mode: StaffLabelMode, engraver: Engraver, ke
   if (strip) {
     const kept = engravedView.geometry.get(Math.min(index, engravedView.geometry.size - 1));
     scroller.scrollLeft = previous && kept ? kept.left * zoom + offset : 0;
+  } else if (topLine) {
+    const bar = engravedView.geometry.get(Math.min(topLine.bar, engravedView.geometry.size - 1));
+    if (bar) workspace().scrollTop += viewTop(engravedView, bar.top) - topLine.offset;
   }
   updateCursor();
   if (!previous && studio.pos > 0) revealPlayhead();
   updateVisibleBars();
   onRendered();
+}
+
+/** How far below the top of the visible score area a height in score units is, in pixels. */
+function viewTop(view: EngravedView, units: number): number {
+  return view.svg.getBoundingClientRect().top + units * zoom - Math.max(workspace().getBoundingClientRect().top, 0);
+}
+
+/** The first line of music still showing at the top of a sheet, by its first bar, and where it sits. */
+function lineAtTop(view: EngravedView): {bar: number; offset: number} | undefined {
+  const row = view.rows.find(line => viewTop(view, line.bottom) > 0) ?? view.rows.at(-1);
+  return row && {bar: row.bars[0], offset: viewTop(view, row.top)};
 }
 
 function sizeEngraving(view: EngravedView) {
@@ -624,13 +647,30 @@ export function initScore(seek: (seconds: number, setCue: boolean) => void): voi
   viewport().addEventListener('scroll', updateVisibleBars, {passive: true});
   workspace().addEventListener('scroll', () => { if (engravedView?.layout === 'sheet') updateVisibleBars(); }, {passive: true});
   // Sheet: lay the score out as pages of sheet music, remembered between visits.
-  const sheet = $('sheetScore');
-  sheet.setAttribute('aria-pressed', String(layout === 'sheet'));
+  // Its Size slider, shown beside it only on a sheet, sets the note size: the percentage follows
+  // the drag and the pages are laid out again when it is let go.
+  const sheet = $('sheetScore'), size = $<HTMLInputElement>('sheetSize'), sizeControl = $('sheetSizeControl');
+  const sizeLabel = () => { $('sheetSizeValue').textContent = Math.round(Number(size.value) * 100) + '%'; };
+  const showSheet = () => {
+    sheet.setAttribute('aria-pressed', String(layout === 'sheet'));
+    sizeControl.hidden = layout !== 'sheet';
+  };
+  Object.assign(size, {min: String(minNoteSize), max: String(maxNoteSize), step: '0.1', value: String(noteSize)});
+  sizeLabel();
+  showSheet();
   sheet.addEventListener('click', () => {
     layout = layout === 'sheet' ? 'strip' : 'sheet';
-    sheet.setAttribute('aria-pressed', String(layout === 'sheet'));
+    showSheet();
     try { localStorage.setItem('scoreLayout', layout); } catch { /* not saved */ }
     if (studio.song) whileBusy(layout === 'sheet' ? 'Laying out the pages…' : 'Laying out the score…', () => renderScore());
+  });
+  size.addEventListener('input', sizeLabel);
+  size.addEventListener('change', () => {
+    const next = clampNoteSize(Number(size.value));
+    if (next === noteSize) return;
+    noteSize = next;
+    try { localStorage.setItem('sheetNoteSize', String(noteSize)); } catch { /* not saved */ }
+    if (studio.song && layout === 'sheet') whileBusy('Resizing the notes…', () => renderScore());
   });
   $('prev').addEventListener('click', () => moveScore(-1));
   $('next').addEventListener('click', () => moveScore(1));

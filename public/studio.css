@@ -685,3 +685,10 @@ nav .song-text { flex: 1; min-width: 0; overflow-wrap: normal; }
   body { grid-template-columns: clamp(190px, 15vw, 240px) minmax(0, 1fr); padding: var(--safe-top) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 }
 .safe-area-readout { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 95; padding: 6px 10px; border-radius: 8px; background: #000d; color: #fff; font: 12px ui-monospace, monospace; white-space: pre; pointer-events: none; }
+
+/* Sheet note size (see score.ts): a slider beside the Sheet button, only while a sheet is showing. */
+.sheet-size { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sheet-size[hidden] { display: none; }
+.sheet-size input { width: 84px; margin: 0; }
+.sheet-size output { min-width: 3.2em; font-variant-numeric: tabular-nums; color: #f5f5f7; }
+@media (max-width: 860px), (max-width: 1000px) and (max-height: 500px) { .sheet-size input { width: 64px; } }
