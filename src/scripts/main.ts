@@ -8,6 +8,8 @@ import { initBrand, playBrandScale } from './ui/brand';
 import { initFloatingWindows } from './ui/floating-windows';
 import { initInstrumentPicker } from './ui/instrument-picker';
 import { initLayout } from './ui/layout';
+import { initMarquees } from './ui/marquee';
+import { initSafeArea } from './ui/safe-area';
 import { initLoading, startupStepDone } from './ui/loading';
 import { initLibrary, openLibrary } from './studio/library';
 import { initMixer } from './studio/mixer';
@@ -37,7 +39,9 @@ initTuningFork();
 initPitchDetector();
 initMetronomeWindow();
 initInstrumentPicker();
+initSafeArea();
 initLayout();
+initMarquees();
 initBrand();
 initPwa();
 

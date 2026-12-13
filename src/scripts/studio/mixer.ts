@@ -4,6 +4,7 @@ import { trackColours } from '../lib/notes';
 import type { MixChannel, Song, Track } from '../lib/types';
 import { DRUM_KIT, instruments } from '../midi/parse';
 import { whileBusy } from '../ui/loading';
+import { refreshMarquees } from '../ui/marquee';
 import { applyGains, restart } from './playback';
 import { studio } from './state';
 
@@ -89,7 +90,8 @@ function row(song: Song, m: MixChannel, i: number): string {
     '<button title="' + k + ' ' + name + '" aria-label="' + k + ' ' + name + '" data-k="' + k + '" aria-pressed="' + m[k] + '">' + k[0].toUpperCase() + '</button>').join('');
   return '<tr data-i="' + i + '">' +
     '<td><input type="checkbox" data-k="selected" aria-label="Select ' + name + '" ' + (m.selected ? 'checked' : '') + '></td>' +
-    '<td><strong><i class="dot" style="background:' + trackColours[i % trackColours.length] + '"></i>' + name + '</strong></td>' +
+    '<td><strong class="track-name" title="' + name + '"><i class="dot" style="background:' + trackColours[i % trackColours.length] + '"></i>' +
+      '<span class="marquee"><span class="marquee-text">' + name + '</span></span></strong></td>' +
     '<td><button type="button" class="instrument-picker" aria-haspopup="dialog" data-track="' + name + '" aria-label="' + name + ' instrument: ' + sound +
       '" data-instrument-select="trackInstrument' + i + '">' + sound + '</button>' +
       '<select hidden id="trackInstrument' + i + '" data-k="inst">' + options + '</select></td>' +
@@ -101,6 +103,7 @@ export function renderMixer(): void {
   const song = studio.song;
   if (!song) return;
   $('rows').innerHTML = studio.mix.map((m, i) => row(song, m, i)).join('');
+  refreshMarquees();
   groupState();
   updateVocalControls();
   applyGains();
