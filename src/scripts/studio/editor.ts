@@ -1,4 +1,4 @@
-import { $ } from '../lib/dom';
+import { $, scoreScroller } from '../lib/dom';
 import { pitchNameWithOctave } from '../lib/notes';
 import { shortcutsBlocked } from '../lib/shortcuts';
 import type { Song, SongEdits } from '../lib/types';
@@ -71,7 +71,7 @@ interface Gesture {
 let gesture: Gesture | undefined;
 
 const button = (id: string) => $<HTMLButtonElement>(id);
-const workspace = () => $('scorewrap').closest('.workspace')!;
+const workspace = scoreScroller;
 
 /** Note input: taps on a staff and notes played on the piano add notes. Off, they only select. */
 let noteInput = false;

@@ -1,4 +1,4 @@
-import { $, esc } from '../lib/dom';
+import { $, esc, scoreScroller } from '../lib/dom';
 import { isBlackKey, pitchName, pitchNameWithOctave, solfaNames, spellPitch, trackColours } from '../lib/notes';
 import type { Bar, KeySignature, Note, Song, StaffLabelMode } from '../lib/types';
 import { writtenTracks } from '../midi/edit';
@@ -84,7 +84,7 @@ const viewport = () => $('scoreViewport');
 const staffMode = () => $<HTMLSelectElement>('staffLabels').value as StaffLabelMode;
 const pageFor = (bar: number) => Math.floor(bar / barsPerPage) * barsPerPage;
 const barWidth = () => (scoreWidth - scoreStart - rightMargin) / barsPerPage;
-const workspace = () => $('scorewrap').closest('.workspace')!;
+const workspace = scoreScroller;
 export const followEnabled = (): boolean => $('followScore').getAttribute('aria-pressed') === 'true';
 export const scrubEnabled = (): boolean => $('scrubScore').getAttribute('aria-pressed') === 'true';
 export const editEnabled = (): boolean => $('editScore').getAttribute('aria-pressed') === 'true';
@@ -410,7 +410,7 @@ export function clearScore(): void {
 
 export function resetScoreView(): void {
   page = 0;
-  $('scorewrap').closest('.workspace')!.scrollTop = 0;
+  workspace().scrollTop = 0;
 }
 
 function moveScore(direction: number) {
@@ -425,7 +425,7 @@ function moveScore(direction: number) {
     return;
   }
   page += direction * barsPerPage;
-  $('scorewrap').closest('.workspace')!.scrollTop = 0;
+  workspace().scrollTop = 0;
   renderScore();
 }
 
@@ -645,7 +645,10 @@ export function initScore(seek: (seconds: number, setCue: boolean) => void): voi
   new ResizeObserver(fitScore).observe($('scorewrap'));
   fitScore();
   viewport().addEventListener('scroll', updateVisibleBars, {passive: true});
-  workspace().addEventListener('scroll', () => { if (engravedView?.layout === 'sheet') updateVisibleBars(); }, {passive: true});
+  // A sheet scrolls in its own area on desktop and with the workspace on phones; follow both.
+  for (const scroller of [$('scorewrap'), $('scorewrap').closest('.workspace')!]) {
+    scroller.addEventListener('scroll', () => { if (engravedView?.layout === 'sheet') updateVisibleBars(); }, {passive: true});
+  }
   // Sheet: lay the score out as pages of sheet music, remembered between visits.
   // Its Size slider, shown beside it only on a sheet, sets the note size: the percentage follows
   // the drag and the pages are laid out again when it is let go.
