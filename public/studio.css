@@ -692,3 +692,14 @@ nav .song-text { flex: 1; min-width: 0; overflow-wrap: normal; }
 .sheet-size input { width: 84px; margin: 0; }
 .sheet-size output { min-width: 3.2em; font-variant-numeric: tabular-nums; color: #f5f5f7; }
 @media (max-width: 860px), (max-width: 1000px) and (max-height: 500px) { .sheet-size input { width: 64px; } }
+
+/* Desktop: the track mixer and the score are separate scroll areas, so tracks and the score (a
+   strip or sheet pages) scroll independently. The workspace only scrolls sideways, on narrow
+   windows; scoreScroller() in lib/dom.ts finds the score's scroller. Not on very short windows,
+   where the whole page scrolls instead. */
+@media (min-width: 1001px) and (min-height: 481px), (min-width: 861px) and (min-height: 501px) {
+  .workspace { display: flex; flex-direction: column; overflow: auto hidden; }
+  .lanes { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .lanes > .strip, #scorewrap { min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+  .lanes > .strip > h2 { position: sticky; top: 0; z-index: 1; }
+}
