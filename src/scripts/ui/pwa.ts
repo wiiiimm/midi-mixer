@@ -24,11 +24,14 @@ export function initPwa(): void {
     return;
   }
 
-  navigator.serviceWorker.register('sw.js').then(base => {
+  let reloadAsked = false;
+  // Every deploy builds a different sw.js (the build stamps it, see astro.config.mjs), which is how
+  // an open app learns of one; fetch it fresh each time rather than from the HTTP cache.
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(base => {
     const registration = base as PeriodicSyncRegistration;
     // A new version finished installing while this page was open.
     const offerUpdate = (worker: ServiceWorker) =>
-      notify('Update ready.', 'Reload', () => worker.postMessage('skip-waiting'), true);
+      notify('Update ready.', 'Reload', () => { reloadAsked = true; worker.postMessage('skip-waiting'); }, true);
     if (registration.waiting && navigator.serviceWorker.controller) offerUpdate(registration.waiting);
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
@@ -36,7 +39,19 @@ export function initPwa(): void {
         if (worker.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(worker);
       });
     });
-    setInterval(() => registration.update().catch(() => {}), 60 * 60 * 1000);
+    // Look for a new version when the app comes back to the front (iPad home-screen apps are paused
+    // in the background rather than reloaded, so timers don't run there), when the connection
+    // returns, and every 15 minutes while open; at most once a minute.
+    let checked = Date.now();
+    const check = () => {
+      if (document.hidden || !navigator.onLine || Date.now() - checked < 60 * 1000) return;
+      checked = Date.now();
+      registration.update().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    setInterval(check, 15 * 60 * 1000);
 
     // Sounds that failed (usually offline) are queued; the worker downloads them via
     // Background Sync when the connection returns, even if the tab is closed.
@@ -57,11 +72,12 @@ export function initPwa(): void {
     })();
   }).catch(() => {});
 
-  // Reload only when an update replaces a worker that was already in control (not on first install).
+  // Reload when an update replaces a worker that was already in control (not on first install),
+  // or whenever Reload was tapped.
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading || !hadController) return;
+    if (reloading || !(hadController || reloadAsked)) return;
     reloading = true;
     location.reload();
   });
