@@ -18,8 +18,12 @@ interface LayerContext {
   pageStart: number; pageEnd: number; accidentalState: Map<string, string>;
 }
 
+/** A single scrolling strip of bars, or bars wrapped onto A4 pages like printed sheet music. */
+export type ScoreLayout = 'strip' | 'sheet';
+
 export interface EngravedScore {
-  svg: string;
+  /** One SVG per page (the strip is a single page). */
+  pages: string[];
   /** Note element id → the song note it draws (one id per notehead fragment) and its track. */
   owners: Map<string, {note: Note; track: number}>;
   /** Song note → the ids of the noteheads that draw it, in order. */
@@ -29,7 +33,7 @@ export interface EngravedScore {
   /** Note/chord element id → onset and release, in beats. */
   timing: Map<string, NoteTiming>;
 }
-export type Engraver = (song: Song, mode: StaffLabelMode) => EngravedScore;
+export type Engraver = (song: Song, mode: StaffLabelMode, layout: ScoreLayout) => EngravedScore;
 
 const ticksPerBeat = 16;
 const tick = (quarter: number): number => Math.round(quarter * ticksPerBeat);
@@ -214,7 +218,7 @@ function staffDefinition(track: Track, index: number): string {
 }
 
 const scores = new WeakMap<Song, NoteEvent[][][]>();
-function encodeScore(song: Song, mode: StaffLabelMode) {
+function encodeScore(song: Song, mode: StaffLabelMode, layout: ScoreLayout) {
   if (!scores.has(song)) {
     const tracks = writtenTracks(song);
     const shortenedPpq = usesShortenedDurations(tracks,song.ppq) ? song.ppq : 0;
@@ -245,7 +249,8 @@ function encodeScore(song: Song, mode: StaffLabelMode) {
     measures.set(id,barIndex);
     const controls: string[] = [];
     const number = barIndex+1;
-    if (number === 1 || number % 4 === 0) {
+    // The strip numbers bar 1 and every fourth bar; a sheet has the number at the start of each line instead.
+    if (layout === 'strip' && (number === 1 || number % 4 === 0)) {
       controls.push('<dir xml:id="bar-number-' + number +
         '" staff="1" place="above" tstamp="1"><rend fontsize="small" fontstyle="normal">' +
         number + '</rend></dir>');
@@ -303,20 +308,39 @@ function encodeScore(song: Song, mode: StaffLabelMode) {
 export async function createEngraver(): Promise<Engraver> {
   const toolkit = new VerovioToolkit(await createVerovio());
   toolkit.setOptions({
-    inputFrom: 'mei', scale: 38, breaks: 'none', adjustPageWidth: true,
-    adjustPageHeight: true, noJustification: true,
-    header: 'none', footer: 'none', spacingStaff: 11, spacingSystem: 16, svgViewBox: true,
-    minLastJustification: 0, pageMarginTop: 30, pageMarginBottom: 35, pageMarginLeft: 75, pageMarginRight: 75,
+    inputFrom: 'mei', scale: 38, footer: 'none', spacingStaff: 11, spacingSystem: 16, svgViewBox: true,
+    minLastJustification: 0,
   });
-  // Wider bars overall, and wider still when note/sol-fa labels sit under the notes.
+  // On the strip, wider bars overall, and wider still when note/sol-fa labels sit under the
+  // notes. A sheet keeps close to Verovio's print spacing so more bars fit on a line.
   const spacing = {
-    plain: {spacingLinear: .4, spacingNonLinear: .65, measureMinWidth: 22},
-    labelled: {spacingLinear: .48, spacingNonLinear: .67, measureMinWidth: 25},
+    strip: {
+      plain: {spacingLinear: .4, spacingNonLinear: .65, measureMinWidth: 22},
+      labelled: {spacingLinear: .48, spacingNonLinear: .67, measureMinWidth: 25},
+    },
+    sheet: {
+      plain: {spacingLinear: .25, spacingNonLinear: .6, measureMinWidth: 15},
+      labelled: {spacingLinear: .3, spacingNonLinear: .62, measureMinWidth: 18},
+    },
   };
-  return (song, mode) => {
-    toolkit.setOptions(spacing[mode === 'none' ? 'plain' : 'labelled']);
-    const {mei, measures, timing, owners, heads} = encodeScore(song, mode);
+  // The strip is one unbroken system; the sheet is A4 (798 × 1129 px at this scale) with
+  // justified systems and the title printed at the top of the first page.
+  const layouts = {
+    strip: {
+      breaks: 'none', adjustPageWidth: true, adjustPageHeight: true, noJustification: true, header: 'none',
+      pageMarginTop: 30, pageMarginBottom: 35, pageMarginLeft: 75, pageMarginRight: 75,
+    },
+    sheet: {
+      breaks: 'auto', pageWidth: 2100, pageHeight: 2970, adjustPageWidth: false, adjustPageHeight: false,
+      noJustification: false, header: 'auto', justifyVertically: false,
+      pageMarginTop: 90, pageMarginBottom: 90, pageMarginLeft: 110, pageMarginRight: 110,
+    },
+  } as const;
+  return (song, mode, layout) => {
+    toolkit.setOptions({...spacing[layout][mode === 'none' ? 'plain' : 'labelled'], ...layouts[layout]});
+    const {mei, measures, timing, owners, heads} = encodeScore(song, mode, layout);
     if (!toolkit.loadData(mei)) throw new Error('Could not engrave this MIDI score.');
-    return {svg: toolkit.renderToSVG(1), measures, timing, owners, heads};
+    const pages = Array.from({length: toolkit.getPageCount()}, (_, page) => toolkit.renderToSVG(page + 1));
+    return {pages, measures, timing, owners, heads};
   };
 }
