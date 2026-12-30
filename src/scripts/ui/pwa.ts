@@ -25,7 +25,7 @@ export function initPwa(): void {
   }
 
   let reloadAsked = false;
-  // Every deploy builds a different sw.js (the build stamps it, see astro.config.mjs), which is how
+  // Every deploy builds a different sw.js (the build stamps it, see integration.mjs), which is how
   // an open app learns of one; fetch it fresh each time rather than from the HTTP cache.
   navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(base => {
     const registration = base as PeriodicSyncRegistration;
