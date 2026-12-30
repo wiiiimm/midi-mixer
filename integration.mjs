@@ -87,7 +87,9 @@ export default function midiMixer({ songs } = {}) {
         }
         if (songs) {
           for (const [title, path] of songs) {
-            if (!existsSync(new URL(encodeURI(path), dir))) throw new Error('midi-mixer: no file at ' + path + ' for the song "' + title + '". Put it in public/.');
+            // './song.mid' and '/song.mid' both mean a file at the top of the built site.
+            const file = new URL('.' + new URL(encodeURI(path), 'http://site/').pathname, dir);
+            if (!existsSync(file)) throw new Error('midi-mixer: no file at ' + path + ' for the song "' + title + '". Put it in public/.');
           }
           const worker = new URL('sw.js', dir), source = await readFile(worker, 'utf8');
           const pattern = /const SONGS = \[[^\]]*\];/;
