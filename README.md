@@ -96,7 +96,38 @@ Astro writes the static site to `dist/`.
 | `src/scripts/score/` | Verovio engraving (loaded on demand as its own chunk) and fallback clef shapes. |
 | `src/scripts/tools/` | Practice piano, tuning fork, pitch detector and metronome. |
 | `src/scripts/ui/` | Loading screen, responsive drawer, floating windows, instrument picker and offline support. |
+| `integration.mjs` | Lets another Astro site include midi-mixer, and stamps the service worker in each build. |
 | `public/` | Styles, bundled MIDI files, icons, the web app manifest and the service worker. |
+
+## Use it in another Astro site
+
+midi-mixer can also be included in another Astro site, which then gets the studio, the metronome, their styles and icons, and offline support. It isn’t published to npm, so add it as a Git submodule:
+
+```sh
+git submodule add https://github.com/wiiiimm/midi-mixer.git midi-mixer
+```
+
+In the site’s `package.json`, add `"workspaces": ["midi-mixer"]` and the dependency `"midi-mixer": "*"`, then run `npm install`. In `astro.config.mjs`:
+
+```js
+import { defineConfig } from 'astro/config';
+import midiMixer from 'midi-mixer';
+
+export default defineConfig({
+  integrations: [
+    midiMixer({
+      // Optional: your own sample songs, in place of the ones included here.
+      songs: [['My song', './my-song.mid']],
+    }),
+  ],
+});
+```
+
+- The studio is served at `/` and the metronome at `/metronome.html`, so the site must be at the root of its domain and have no `src/pages/index.astro` of its own.
+- Put your songs in the site’s `public/` folder. A file there replaces the midi-mixer file with the same name, such as `favicon.svg` or `manifest.webmanifest`.
+- Components and scripts can be imported on their own, such as `midi-mixer/components/KeysLogo.astro` and `midi-mixer/scripts/midi/parse`.
+
+The licence below still applies to midi-mixer when it is part of another site.
 
 ## Licence
 

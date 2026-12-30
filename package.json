@@ -1,8 +1,18 @@
 {
   "name": "midi-mixer",
+  "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./integration.d.mts",
+      "default": "./integration.mjs"
+    },
+    "./components/*": "./src/components/*",
+    "./scripts/*": "./src/scripts/*.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",

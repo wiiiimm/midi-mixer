@@ -12,10 +12,12 @@ const toUrl = path => new URL(encodeURI(path), self.registration.scope).href;
 // Stylesheets aren't content-hashed and the old shell cache is deleted on activate,
 // so an install must not complete without them or offline loads lose their styles.
 const STYLES = ['style.css', 'studio.css'].map(toUrl);
+// The sample songs. integration.mjs rewrites this line for a site that has its own.
+const SONGS = ['here-from-score.mid', '載我走.mid', '心的小島.mid'];
 const CORE = [
   './', 'index.html', 'metronome.html', 'manifest.webmanifest',
   'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
-  'here-from-score.mid', '載我走.mid', '心的小島.mid',
+  ...SONGS,
 ].map(toUrl);
 
 // Hashed bundles are discovered from the built pages, then followed through their
