@@ -16,13 +16,15 @@ const repertoire = fileURLToPath(new URL('./src/scripts/midi/repertoire.ts', roo
 // a hash of what was built (the pages, which name the bundles, plus the other top-level files such
 // as the unhashed stylesheets): a deploy that changes anything changes sw.js, and the open app
 // offers to reload (pwa.ts). The same build always gets the same stamp.
-async function stamp(dir) {
+async function stamp(dir, songFiles = []) {
   const worker = new URL('sw.js', dir), files = [];
   for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.isFile() && entry.name !== 'sw.js') files.push(entry.name);
   }
   const hash = createHash('sha256');
   for (const name of files) hash.update(name).update(await readFile(new URL(encodeURIComponent(name), dir)));
+  // A site's own songs can be in folders, which the listing above leaves out.
+  for (const file of songFiles) hash.update(await readFile(file));
   const source = await readFile(worker, 'utf8');
   hash.update(source);
   const pattern = /const VERSION = '([^']+)';/;
@@ -85,18 +87,24 @@ export default function midiMixer({ songs } = {}) {
           const target = new URL(encodeURIComponent(name), dir);
           if (!existsSync(target)) await copyFile(new URL(encodeURIComponent(name), publicDirectory), target);
         }
+        const songFiles = [];
         if (songs) {
           for (const [title, path] of songs) {
-            // './song.mid' and '/song.mid' both mean a file at the top of the built site.
-            const file = new URL('.' + new URL(encodeURI(path), 'http://site/').pathname, dir);
+            // Resolved as the browser will, so './song.mid' and '/song.mid' are the same file.
+            const file = new URL('.' + new URL(path, 'http://site/').pathname, dir);
             if (!existsSync(file)) throw new Error('midi-mixer: no file at ' + path + ' for the song "' + title + '". Put it in public/.');
+            songFiles.push(file);
           }
+        }
+        // A site with its own service worker keeps it exactly as it is.
+        if (siteHas('sw.js')) return;
+        if (songs) {
           const worker = new URL('sw.js', dir), source = await readFile(worker, 'utf8');
           const pattern = /const SONGS = \[[^\]]*\];/;
           if (!pattern.test(source)) throw new Error('midi-mixer: no SONGS line in sw.js');
           await writeFile(worker, source.replace(pattern, () => 'const SONGS = ' + JSON.stringify(songs.map(([, path]) => path)) + ';'));
         }
-        await stamp(dir);
+        await stamp(dir, songFiles);
       },
     },
   };

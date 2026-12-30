@@ -8,7 +8,8 @@ const META = 'meta';                    // background-sync queue
 const SAMPLE_HOST = 'https://gleitz.github.io/midi-js-soundfonts/';
 const QUEUE_URL = new URL('__sync-queue', self.registration.scope).href;
 
-const toUrl = path => new URL(encodeURI(path), self.registration.scope).href;
+// Resolves a path exactly as fetch() does in the page, so both use the same cache key.
+const toUrl = path => new URL(path, self.registration.scope).href;
 // Stylesheets aren't content-hashed and the old shell cache is deleted on activate,
 // so an install must not complete without them or offline loads lose their styles.
 const STYLES = ['style.css', 'studio.css'].map(toUrl);
@@ -19,6 +20,11 @@ const CORE = [
   'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
   ...SONGS,
 ].map(toUrl);
+// The worker only handles midi-mixer's own files. A site that includes midi-mixer can have other
+// pages and private responses on the same origin, and those must never be cached here.
+const paths = urls => new Set(urls.map(url => new URL(url).pathname));
+const FRESH_PATHS = paths([...['./', 'index', 'index.html', 'metronome', 'metronome.html'].map(toUrl), ...STYLES]);
+const CORE_PATHS = paths(CORE);
 
 // Hashed bundles are discovered from the built pages, then followed through their
 // static and dynamic imports (the score engraver is a separately loaded chunk).
@@ -90,9 +96,9 @@ self.addEventListener('fetch', event => {
   } else if (url.origin === location.origin) {
     // Stylesheets aren't content-hashed, so a cached copy can be older than the page
     // that links it. Fetch them with the page, and use the cache only when offline.
-    if (request.mode === 'navigate' || request.destination === 'style') event.respondWith(networkFirst(request));
+    if (FRESH_PATHS.has(url.pathname)) event.respondWith(networkFirst(request));
     else if (url.pathname.includes('/_astro/')) event.respondWith(cacheFirst(request, SHELL));
-    else event.respondWith(staleWhileRevalidate(request));
+    else if (CORE_PATHS.has(url.pathname)) event.respondWith(staleWhileRevalidate(request));
   }
 });
 
